@@ -1,0 +1,110 @@
+name: immich
+x-logging: &default-logging
+  options:
+    max-size: '5m'
+    max-file: '1'
+  driver: json-file
+
+services:
+  immich-server:
+    image: ghcr.io/immich-app/immich-server:release
+    container_name: immich-server
+    domainname: ${BASE_DOMAIN_NAME:-example.com}
+    hostname: ${BASE_HOST_NAME:-$HOSTNAME}
+    restart: always
+    pull_policy: always
+    logging: *default-logging
+    environment:
+      TZ: ${TZ:-America/New_York}
+      DB_HOSTNAME: immich-db
+      DB_USERNAME: ${DB_USER_NAME:-immich}
+      DB_PASSWORD: ${DB_USER_PASS:-changeme_db_password}
+      DB_DATABASE_NAME: ${DB_CREATE_DATABASE_NAME:-immich}
+      REDIS_HOSTNAME: immich-redis
+      UPLOAD_LOCATION: /usr/src/app/upload
+      CONTAINER_NAME: immich-server
+      HOSTNAME: ${BASE_HOST_NAME:-$HOSTNAME}
+    volumes:
+      - './volumes/data/immich:/usr/src/app/upload:z'
+    depends_on:
+      immich-db:
+        condition: service_healthy
+      immich-redis:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://localhost:2283/api/server/ping']
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    labels:
+      - 'cloudflare.enable=true'
+      - 'cloudflare.service=http://immich-server:2283'
+      - 'cloudflare.hostname=${BASE_HOST_NAME:-$HOSTNAME}'
+    networks:
+      - immich
+      - cloudflare
+  immich-machine-learning:
+    image: ghcr.io/immich-app/immich-machine-learning:release
+    container_name: immich-ml
+    domainname: ${BASE_DOMAIN_NAME:-example.com}
+    hostname: immich-ml
+    restart: always
+    pull_policy: always
+    logging: *default-logging
+    environment:
+      TZ: ${TZ:-America/New_York}
+      CONTAINER_NAME: immich-ml
+    volumes:
+      - './volumes/data/ml-cache:/cache:z'
+    networks:
+      - immich
+
+  immich-db:
+    image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0
+    container_name: immich-db
+    domainname: ${BASE_DOMAIN_NAME:-example.com}
+    hostname: immich-db
+    restart: always
+    pull_policy: always
+    logging: *default-logging
+    environment:
+      TZ: ${TZ:-America/New_York}
+      POSTGRES_USER: ${DB_USER_NAME:-immich}
+      POSTGRES_PASSWORD: ${DB_USER_PASS:-changeme_db_password}
+      POSTGRES_DB: ${DB_CREATE_DATABASE_NAME:-immich}
+      CONTAINER_NAME: immich-db
+    volumes:
+      - './volumes/db/postgres/immich:/var/lib/postgresql/data:z'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - immich
+
+  immich-redis:
+    image: redis:alpine
+    container_name: immich-redis
+    domainname: ${BASE_DOMAIN_NAME:-example.com}
+    hostname: immich-redis
+    restart: always
+    pull_policy: always
+    logging: *default-logging
+    environment:
+      TZ: ${TZ:-America/New_York}
+      CONTAINER_NAME: immich-redis
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - immich
+
+networks:
+  immich:
+    name: immich
+    external: false
+  cloudflare:
+    external: true
