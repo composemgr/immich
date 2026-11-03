@@ -54,6 +54,12 @@ services:
     environment:
       TZ: ${TZ:-America/New_York}
       CONTAINER_NAME: immich-ml
+    healthcheck:
+      test: ['CMD-SHELL', 'python3 healthcheck.py']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
     volumes:
       - './volumes/data/ml-cache:/cache:z'
     networks:
